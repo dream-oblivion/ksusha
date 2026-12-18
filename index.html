@@ -1,0 +1,1224 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Сбор грибов — Лесная игра</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Шрифт Nunito для мягкого, уютного игрового стиля -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Nunito', sans-serif;
+            background: #1a3b2a;
+        }
+        #game-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+            transition: filter 0.35s ease, transform 0.25s ease;
+        }
+
+        /* Оверлей потемнения в глазах (сильная тёмная виньетка) */
+        #darkness-overlay {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 15;
+            opacity: 0;
+            background: radial-gradient(
+                circle at 50% 55%,
+                rgba(8, 6, 16, 0.08) 0%,
+                rgba(6, 4, 14, 0.58) 38%,
+                rgba(2, 1, 8, 0.96) 72%,
+                rgba(0, 0, 0, 0.99) 100%
+            );
+            transition: opacity 0.25s ease;
+        }
+
+        /* Анимация покачивания заголовка */
+        @keyframes floatTitle {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-7px); }
+        }
+        .float-title {
+            animation: floatTitle 3s ease-in-out infinite;
+        }
+
+        /* Пульсация индикатора потемнения */
+        @keyframes darkPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(192, 132, 252, 0.5); }
+            50% { box-shadow: 0 0 0 9px rgba(192, 132, 252, 0); }
+        }
+        .dark-active {
+            animation: darkPulse 1.3s ease-in-out infinite;
+        }
+
+        /* Анимация баннера +20 монет */
+        @keyframes bonusPop {
+            0% { transform: translate(-50%, -40%) scale(0.5); opacity: 0; }
+            20% { transform: translate(-50%, -50%) scale(1.12); opacity: 1; }
+            35% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+            80% { transform: translate(-50%, -55%) scale(1); opacity: 1; }
+            100% { transform: translate(-50%, -70%) scale(0.92); opacity: 0; }
+        }
+        .bonus-animate {
+            animation: bonusPop 2s ease-out forwards;
+        }
+
+        /* Красивые игровые кнопки */
+        .game-btn {
+            transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+        }
+        .game-btn:hover {
+            filter: brightness(1.06);
+            transform: translateY(-1px);
+        }
+        .game-btn:active {
+            transform: translateY(2px) scale(0.97);
+        }
+    </style>
+</head>
+<body>
+    <div id="game-wrapper">
+        <!-- Игровой холст -->
+        <canvas id="game-canvas"></canvas>
+
+        <!-- Слой эффекта «потемнения в глазах» -->
+        <div id="darkness-overlay"></div>
+
+        <!-- Верхняя панель интерфейса (HUD) -->
+        <header id="hud" class="hidden fixed top-0 left-0 right-0 z-20 p-2.5 sm:p-4 flex flex-wrap items-start justify-between gap-2 pointer-events-none">
+            <!-- Левая часть: Счётчик грибов и прогресс-бар до +20 монет -->
+            <div class="bg-emerald-950/80 backdrop-blur-md border-2 border-emerald-400/50 rounded-2xl px-3.5 py-2 shadow-lg flex flex-col min-w-[165px] sm:min-w-[210px] pointer-events-auto">
+                <div class="flex items-center justify-between gap-3">
+                    <span class="text-emerald-100 font-extrabold text-sm sm:text-base flex items-center gap-1.5">
+                        <span class="text-lg leading-none">🍄</span>
+                        Грибы: <span id="mushroom-count" class="text-amber-300 text-base sm:text-lg">0</span>
+                    </span>
+                    <span id="bonus-progress-text" class="text-xs sm:text-sm font-extrabold text-emerald-300 bg-emerald-900/90 px-2 py-0.5 rounded-full">0/10</span>
+                </div>
+                <div class="w-full h-2.5 bg-emerald-900/90 rounded-full overflow-hidden mt-1.5 border border-emerald-400/30">
+                    <div id="bonus-progress-bar" class="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-lime-400 rounded-full transition-all duration-200" style="width: 0%"></div>
+                </div>
+                <div class="text-[11px] font-bold text-emerald-200/85 mt-1 text-center">До +20 монет</div>
+            </div>
+
+            <!-- Центр: Монеты и индикатор потемнения -->
+            <div class="flex flex-wrap items-center justify-center gap-2 pointer-events-auto">
+                <div class="bg-amber-50/95 backdrop-blur-md border-2 border-amber-400 rounded-2xl px-4 py-2 shadow-lg flex items-center gap-2">
+                    <span class="text-2xl leading-none">🪙</span>
+                    <span class="text-amber-950 font-extrabold text-base sm:text-xl">
+                        Монеты: <span id="coin-count" class="text-amber-600">0</span>
+                    </span>
+                </div>
+
+                <!-- Индикатор потемнения от ядовитых грибов -->
+                <div id="darkness-indicator" class="hidden dark-active bg-purple-950/92 backdrop-blur-md border-2 border-purple-400 rounded-2xl px-3.5 py-2 shadow-lg flex flex-col min-w-[165px]">
+                    <div class="flex items-center justify-between gap-2 text-xs sm:text-sm font-extrabold text-purple-100">
+                        <span>😵 Потемнение:</span>
+                        <span id="darkness-timer-text" class="text-fuchsia-300">5.0с</span>
+                    </div>
+                    <div class="w-full h-2 bg-purple-900/90 rounded-full overflow-hidden mt-1 border border-purple-400/40">
+                        <div id="darkness-progress-bar" class="h-full bg-gradient-to-r from-fuchsia-400 to-purple-500 rounded-full transition-all duration-100" style="width: 100%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Правая часть: Кнопки управления -->
+            <div class="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+                <button id="btn-sound" title="Включить / выключить звук" class="game-btn bg-white/90 hover:bg-white border-2 border-emerald-700/20 rounded-xl p-2.5 shadow-lg text-emerald-900 text-lg leading-none cursor-pointer">
+                    🔊
+                </button>
+                <button id="btn-pause" title="Пауза" class="game-btn bg-white/90 hover:bg-white border-2 border-emerald-700/20 rounded-xl px-3 py-2.5 shadow-lg text-emerald-900 font-extrabold text-sm sm:text-base flex items-center gap-1 cursor-pointer">
+                    <span>⏸️</span><span class="hidden sm:inline">Пауза</span>
+                </button>
+                <button id="btn-restart-hud" title="Начать заново" class="game-btn bg-amber-400 hover:bg-amber-300 border-2 border-amber-600/40 rounded-xl px-3 py-2.5 shadow-lg text-amber-950 font-extrabold text-sm sm:text-base flex items-center gap-1 cursor-pointer">
+                    <span>🔄</span><span class="hidden sm:inline">Сброс</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Праздничный баннер +20 монет -->
+        <div id="bonus-banner" class="hidden fixed left-1/2 top-1/3 z-30 pointer-events-none">
+            <div class="bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-amber-950 font-black text-3xl sm:text-5xl px-7 py-3.5 rounded-3xl border-4 border-white shadow-2xl whitespace-nowrap">
+                +20 монет! 🪙
+            </div>
+        </div>
+
+        <!-- Экран старта -->
+        <div id="start-screen" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-emerald-950/35 backdrop-blur-sm">
+            <div class="bg-gradient-to-b from-amber-50 to-emerald-50 border-4 border-emerald-700/30 rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl text-center">
+                <div class="float-title text-6xl mb-2 select-none">🧺🍄</div>
+                <h1 class="text-3xl sm:text-4xl font-black text-emerald-900 mb-2 tracking-tight">Сбор грибов</h1>
+                <p class="text-emerald-800/90 font-bold text-sm sm:text-base mb-4 leading-relaxed">
+                    Собирай лесные грибы в плетёную корзину и зарабатывай монеты!
+                </p>
+
+                <!-- Легенда правил -->
+                <div class="space-y-2.5 mb-5 text-left">
+                    <div class="bg-emerald-100/90 border border-emerald-300 rounded-2xl px-3.5 py-2.5 flex items-center gap-3">
+                        <span class="text-2xl shrink-0">🍄</span>
+                        <div class="text-xs sm:text-sm text-emerald-950 font-bold">
+                            <span class="font-black">Съедобные грибы</span> (белый, лисичка, подберёзовик, опёнок) = <span class="text-emerald-700 font-black">+1 гриб</span>
+                        </div>
+                    </div>
+                    <div class="bg-amber-100/95 border border-amber-300 rounded-2xl px-3.5 py-2.5 flex items-center gap-3">
+                        <span class="text-2xl shrink-0">🪙</span>
+                        <div class="text-xs sm:text-sm text-amber-950 font-bold">
+                            За каждые <span class="font-black">10 грибов</span> = <span class="text-amber-700 font-black">+20 монет!</span>
+                        </div>
+                    </div>
+                    <div class="bg-purple-100/95 border border-purple-300 rounded-2xl px-3.5 py-2.5 flex items-center gap-3">
+                        <span class="text-2xl shrink-0">☠️</span>
+                        <div class="text-xs sm:text-sm text-purple-950 font-bold">
+                            <span class="font-black">Мухомор и поганка</span> = <span class="text-purple-700 font-black">темнеет в глазах</span> (не считаются!)
+                        </div>
+                    </div>
+                </div>
+
+                <div class="text-xs text-emerald-800/80 font-bold mb-5">
+                    Управление: стрелки <kbd class="px-1.5 py-0.5 bg-white border border-emerald-300 rounded">←</kbd> <kbd class="px-1.5 py-0.5 bg-white border border-emerald-300 rounded">→</kbd>, <kbd class="px-1.5 py-0.5 bg-white border border-emerald-300 rounded">A</kbd>/<kbd class="px-1.5 py-0.5 bg-white border border-emerald-300 rounded">D</kbd>, мышь или касание
+                </div>
+
+                <button id="btn-play" class="game-btn w-full bg-gradient-to-b from-emerald-500 to-emerald-700 text-white font-black text-xl sm:text-2xl py-3.5 rounded-2xl border-b-4 border-emerald-900 shadow-xl cursor-pointer">
+                    Играть
+                </button>
+            </div>
+        </div>
+
+        <!-- Экран паузы -->
+        <div id="pause-screen" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-emerald-950/50 backdrop-blur-sm">
+            <div class="bg-gradient-to-b from-amber-50 to-emerald-50 border-4 border-emerald-700/30 rounded-3xl p-6 sm:p-8 max-w-xs w-full shadow-2xl text-center">
+                <div class="text-5xl mb-2">⏸️</div>
+                <h2 class="text-3xl font-black text-emerald-900 mb-5">Пауза</h2>
+                <div class="flex flex-col gap-3">
+                    <button id="btn-resume" class="game-btn w-full bg-gradient-to-b from-emerald-500 to-emerald-700 text-white font-black text-lg py-3 rounded-2xl border-b-4 border-emerald-900 shadow-lg cursor-pointer">
+                        Продолжить
+                    </button>
+                    <button id="btn-restart-pause" class="game-btn w-full bg-gradient-to-b from-amber-400 to-amber-500 text-amber-950 font-black text-lg py-3 rounded-2xl border-b-4 border-amber-700 shadow-lg cursor-pointer">
+                        Начать заново
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* =========================================================
+           ЗВУКОВОЙ ДВИЖОК (Web Audio API, без внешних файлов)
+        ========================================================= */
+        class SoundEngine {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) {
+                        this.ctx = new AudioCtx();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume().catch(() => {});
+                }
+            }
+
+            toggle() {
+                this.enabled = !this.enabled;
+                return this.enabled;
+            }
+
+            // Приятный мягкий звук сбора съедобного гриба
+            playCollect() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.exponentialRampToValueAtTime(880, now + 0.12);
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.2, now + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.17);
+            }
+
+            // Праздничный перелив монет за каждые 10 грибов
+            playBonus() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const notes = [523.25, 659.25, 783.99, 1046.5]; // C5, E5, G5, C6
+                notes.forEach((freq, i) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    const start = now + i * 0.075;
+
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, start);
+
+                    gain.gain.setValueAtTime(0.001, start);
+                    gain.gain.linearRampToValueAtTime(0.24, start + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.42);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+
+                    osc.start(start);
+                    osc.stop(start + 0.44);
+                });
+            }
+
+            // Тревожный приглушённый звук потемнения в глазах
+            playPoison() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const filter = this.ctx.createBiquadFilter();
+                const gain = this.ctx.createGain();
+
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(165, now);
+                osc.frequency.exponentialRampToValueAtTime(58, now + 0.65);
+
+                filter.type = 'lowpass';
+                filter.frequency.setValueAtTime(420, now);
+                filter.frequency.exponentialRampToValueAtTime(110, now + 0.65);
+
+                gain.gain.setValueAtTime(0.001, now);
+                gain.gain.linearRampToValueAtTime(0.28, now + 0.06);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+
+                osc.connect(filter);
+                filter.connect(gain);
+                gain.connect(this.ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.74);
+            }
+        }
+
+        const sound = new SoundEngine();
+
+        /* =========================================================
+           ЭЛЕМЕНТЫ DOM И НАСТРОЙКА ХОЛСТА
+        ========================================================= */
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+
+        const hud = document.getElementById('hud');
+        const mushroomCountEl = document.getElementById('mushroom-count');
+        const coinCountEl = document.getElementById('coin-count');
+        const bonusProgressTextEl = document.getElementById('bonus-progress-text');
+        const bonusProgressBarEl = document.getElementById('bonus-progress-bar');
+        const bonusBannerEl = document.getElementById('bonus-banner');
+
+        const darknessOverlayEl = document.getElementById('darkness-overlay');
+        const darknessIndicatorEl = document.getElementById('darkness-indicator');
+        const darknessTimerTextEl = document.getElementById('darkness-timer-text');
+        const darknessProgressBarEl = document.getElementById('darkness-progress-bar');
+
+        const startScreen = document.getElementById('start-screen');
+        const pauseScreen = document.getElementById('pause-screen');
+
+        const btnPlay = document.getElementById('btn-play');
+        const btnPause = document.getElementById('btn-pause');
+        const btnResume = document.getElementById('btn-resume');
+        const btnSound = document.getElementById('btn-sound');
+        const btnRestartHud = document.getElementById('btn-restart-hud');
+        const btnRestartPause = document.getElementById('btn-restart-pause');
+
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+        let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        function resizeCanvas() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvas.width = Math.floor(width * dpr);
+            canvas.height = Math.floor(height * dpr);
+            canvas.style.width = `${width}px`;
+            canvas.style.height = `${height}px`;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            basket.width = Math.max(88, Math.min(126, width * 0.16));
+            basket.height = Math.round(basket.width * 0.62);
+            basket.y = height - basket.height - 26;
+            if (basket.x + basket.width > width) {
+                basket.x = width - basket.width - 10;
+            }
+            if (basket.x < 10) basket.x = 10;
+        }
+
+        /* =========================================================
+           СОСТОЯНИЕ ИГРЫ И СУЩНОСТИ
+        ========================================================= */
+        const state = {
+            mode: 'start', // 'start' | 'playing' | 'paused'
+            mushrooms: 0,
+            coins: 0,
+            spawnTimer: 0,
+            spawnInterval: 1.05,
+            lastTime: 0,
+            time: 0,
+            cloudOffset: 0,
+            darknessTimer: 0, // оставшееся время потемнения (сек)
+            maxDarknessTime: 10 // максимум стака (сек)
+        };
+
+        const basket = {
+            x: 0,
+            y: 0,
+            width: 112,
+            height: 70,
+            speed: 520,
+            targetX: null,
+            bounce: 0
+        };
+
+        const keys = { left: false, right: false };
+
+        let fallingMushrooms = [];
+        let particles = [];
+        let floatingTexts = [];
+        let bonusTimeout = null;
+
+        // Съедобные грибы
+        const MUSHROOM_TYPES = [
+            { id: 'porcini', name: 'Белый гриб', capColor: '#8B4513', capHighlight: '#B06A3B', stemColor: '#F5E6CA', poisonous: false },
+            { id: 'chanterelle', name: 'Лисичка', capColor: '#FF9800', capHighlight: '#FFC14D', stemColor: '#FFA726', poisonous: false },
+            { id: 'birch', name: 'Подберёзовик', capColor: '#9E8279', capHighlight: '#BFA69E', stemColor: '#EFEBE9', poisonous: false },
+            { id: 'honey', name: 'Опёнок', capColor: '#D4A359', capHighlight: '#ECC47F', stemColor: '#FFF3D6', poisonous: false }
+        ];
+
+        // Ядовитые грибы (вызывают потемнение в глазах)
+        const POISON_MUSHROOM_TYPES = [
+            { id: 'fly_agaric', name: 'Мухомор', capColor: '#D32F2F', capHighlight: '#FF5252', stemColor: '#FAFAFA', poisonous: true },
+            { id: 'death_cap', name: 'Бледная поганка', capColor: '#C5E1A5', capHighlight: '#F1F8E9', stemColor: '#F4F7E6', poisonous: true }
+        ];
+
+        // Декор для травы и цветов на поляне
+        const flowers = Array.from({ length: 18 }, (_, i) => ({
+            rx: (i + 0.5) / 18 + (Math.random() - 0.5) * 0.03,
+            ry: 0.15 + Math.random() * 0.72,
+            color: ['#FFF59D', '#FFFFFF', '#F8BBD0', '#FFE082'][i % 4],
+            size: 3 + Math.random() * 2.5
+        }));
+
+        /* =========================================================
+           ОТРИСОВКА ЛЕСНОЙ ПОЛЯНЫ
+        ========================================================= */
+        function drawBackground() {
+            const groundY = height * 0.82;
+
+            // Небо
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, groundY);
+            skyGrad.addColorStop(0, '#59B4E5');
+            skyGrad.addColorStop(0.55, '#A9E0F7');
+            skyGrad.addColorStop(1, '#E6F7DA');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, width, groundY + 10);
+
+            // Солнце и мягкий ореол
+            const sunX = width * 0.82;
+            const sunY = height * 0.16;
+            const sunGlow = ctx.createRadialGradient(sunX, sunY, 12, sunX, sunY, 130);
+            sunGlow.addColorStop(0, 'rgba(255, 249, 196, 0.95)');
+            sunGlow.addColorStop(0.35, 'rgba(255, 238, 88, 0.35)');
+            sunGlow.addColorStop(1, 'rgba(255, 238, 88, 0)');
+            ctx.fillStyle = sunGlow;
+            ctx.beginPath();
+            ctx.arc(sunX, sunY, 130, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#FFF59D';
+            ctx.beginPath();
+            ctx.arc(sunX, sunY, 34, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Мягкие солнечные лучи
+            ctx.save();
+            ctx.globalAlpha = 0.08 + 0.02 * Math.sin(state.time * 0.8);
+            ctx.fillStyle = '#FFFDE7';
+            for (let i = 0; i < 4; i++) {
+                const startX = sunX - 30 - i * 45;
+                ctx.beginPath();
+                ctx.moveTo(startX, 0);
+                ctx.lineTo(startX + 70, 0);
+                ctx.lineTo(startX - 240, groundY);
+                ctx.lineTo(startX - 360, groundY);
+                ctx.closePath();
+                ctx.fill();
+            }
+            ctx.restore();
+
+            // Облака
+            drawCloud(((state.cloudOffset * 0.7) % (width + 260)) - 130, height * 0.14, 1);
+            drawCloud(((state.cloudOffset * 0.45 + width * 0.55) % (width + 280)) - 140, height * 0.22, 0.82);
+
+            // Дальние холмы
+            ctx.fillStyle = '#73B873';
+            ctx.beginPath();
+            ctx.moveTo(0, groundY);
+            ctx.quadraticCurveTo(width * 0.22, groundY - 85, width * 0.5, groundY - 28);
+            ctx.quadraticCurveTo(width * 0.78, groundY - 95, width, groundY - 20);
+            ctx.lineTo(width, groundY + 40);
+            ctx.lineTo(0, groundY + 40);
+            ctx.closePath();
+            ctx.fill();
+
+            // Лесные деревья (задний план)
+            const treePositions = [0.06, 0.16, 0.28, 0.72, 0.84, 0.94];
+            treePositions.forEach((p, idx) => {
+                const tx = width * p;
+                const scale = idx % 2 === 0 ? 1 : 0.84;
+                const sway = Math.sin(state.time * 1.1 + idx) * 2.5;
+                drawTree(tx, groundY + 4, scale, sway, idx % 2 === 0 ? 'pine' : 'birch');
+            });
+
+            // Поляна (трава)
+            const grassGrad = ctx.createLinearGradient(0, groundY - 8, 0, height);
+            grassGrad.addColorStop(0, '#5FA848');
+            grassGrad.addColorStop(0.45, '#488D38');
+            grassGrad.addColorStop(1, '#2E6726');
+            ctx.fillStyle = grassGrad;
+            ctx.fillRect(0, groundY - 6, width, height - groundY + 10);
+
+            // Светлая полоса опушки
+            ctx.fillStyle = 'rgba(181, 230, 114, 0.28)';
+            ctx.fillRect(0, groundY - 6, width, 14);
+
+            // Цветочки на траве
+            flowers.forEach(f => {
+                const fx = f.rx * width;
+                const fy = groundY + f.ry * (height - groundY);
+                ctx.fillStyle = f.color;
+                ctx.beginPath();
+                ctx.arc(fx, fy, f.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = '#F59E0B';
+                ctx.beginPath();
+                ctx.arc(fx, fy, f.size * 0.4, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function drawCloud(x, y, s) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(s, s);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.beginPath();
+            ctx.arc(0, 0, 26, 0, Math.PI * 2);
+            ctx.arc(28, -10, 32, 0, Math.PI * 2);
+            ctx.arc(62, 0, 25, 0, Math.PI * 2);
+            ctx.arc(30, 10, 24, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function drawTree(x, baseY, scale, sway, kind) {
+            ctx.save();
+            ctx.translate(x, baseY);
+            ctx.scale(scale, scale);
+
+            if (kind === 'pine') {
+                // Ствол ели
+                ctx.fillStyle = '#6D4C41';
+                ctx.fillRect(-9, -45, 18, 45);
+                // Ярусы ели
+                ctx.translate(sway * 0.5, 0);
+                const layers = [
+                    { y: -38, w: 54, h: 68, c: '#2D6A4F' },
+                    { y: -74, w: 44, h: 62, c: '#3A7D5C' },
+                    { y: -108, w: 32, h: 52, c: '#48936C' }
+                ];
+                layers.forEach(l => {
+                    ctx.fillStyle = l.c;
+                    ctx.beginPath();
+                    ctx.moveTo(-l.w, l.y);
+                    ctx.lineTo(0, l.y - l.h);
+                    ctx.lineTo(l.w, l.y);
+                    ctx.closePath();
+                    ctx.fill();
+                });
+            } else {
+                // Берёза
+                ctx.fillStyle = '#F5F5F0';
+                ctx.fillRect(-7, -110, 14, 110);
+                ctx.fillStyle = '#37474F';
+                ctx.fillRect(-7, -86, 6, 4);
+                ctx.fillRect(1, -64, 6, 4);
+                ctx.fillRect(-5, -36, 7, 4);
+                // Крона
+                ctx.translate(sway, 0);
+                ctx.fillStyle = '#66BB6A';
+                ctx.beginPath();
+                ctx.arc(-18, -112, 28, 0, Math.PI * 2);
+                ctx.arc(18, -110, 26, 0, Math.PI * 2);
+                ctx.arc(0, -134, 34, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.fillStyle = 'rgba(200, 230, 120, 0.35)';
+                ctx.beginPath();
+                ctx.arc(-8, -140, 18, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        /* =========================================================
+           ОТРИСОВКА ПЛЕТЁНОЙ КОРЗИНЫ
+        ========================================================= */
+        function drawBasket() {
+            const bw = basket.width;
+            const bh = basket.height;
+            const bounceOffset = Math.sin(basket.bounce) * 7;
+            const bx = basket.x;
+            const by = basket.y + bounceOffset;
+
+            ctx.save();
+
+            // Тень на траве
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+            ctx.beginPath();
+            ctx.ellipse(bx + bw / 2, basket.y + bh + 4, bw * 0.48, 10, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Ручка корзины (задняя дуга)
+            ctx.strokeStyle = '#8B5A2B';
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            ctx.arc(bx + bw / 2, by + 6, bw * 0.38, Math.PI, 0, false);
+            ctx.stroke();
+
+            // Внутренность корзины
+            ctx.fillStyle = '#5D3518';
+            ctx.beginPath();
+            ctx.ellipse(bx + bw / 2, by + 10, bw * 0.48, 12, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Корпус корзины (трапеция со скруглённым дном)
+            const bodyGrad = ctx.createLinearGradient(bx, by, bx + bw, by);
+            bodyGrad.addColorStop(0, '#B5763D');
+            bodyGrad.addColorStop(0.5, '#D99B58');
+            bodyGrad.addColorStop(1, '#9E622E');
+            ctx.fillStyle = bodyGrad;
+            ctx.strokeStyle = '#6D3F1B';
+            ctx.lineWidth = 2.5;
+
+            ctx.beginPath();
+            ctx.moveTo(bx + 3, by + 10);
+            ctx.lineTo(bx + bw - 3, by + 10);
+            ctx.quadraticCurveTo(bx + bw - 10, by + bh, bx + bw * 0.78, by + bh);
+            ctx.lineTo(bx + bw * 0.22, by + bh);
+            ctx.quadraticCurveTo(bx + 10, by + bh, bx + 3, by + 10);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+
+            // Узор плетения
+            ctx.strokeStyle = 'rgba(109, 63, 27, 0.45)';
+            ctx.lineWidth = 2;
+            for (let row = 1; row <= 3; row++) {
+                const ry = by + 10 + (bh - 14) * (row / 4);
+                ctx.beginPath();
+                ctx.moveTo(bx + 8 + row * 2, ry);
+                ctx.lineTo(bx + bw - 8 - row * 2, ry);
+                ctx.stroke();
+            }
+            for (let col = 1; col <= 5; col++) {
+                const cxTop = bx + 10 + (bw - 20) * (col / 6);
+                const cxBot = bx + bw * 0.2 + (bw * 0.6) * (col / 6);
+                ctx.beginPath();
+                ctx.moveTo(cxTop, by + 12);
+                ctx.lineTo(cxBot, by + bh - 2);
+                ctx.stroke();
+            }
+
+            // Верхний ободок корзины
+            ctx.fillStyle = '#E6B37A';
+            ctx.strokeStyle = '#6D3F1B';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.roundRect(bx, by + 2, bw, 14, 7);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        /* =========================================================
+           ОТРИСОВКА ГРИБОВ (СЪЕДОБНЫХ И ЯДОВИТЫХ)
+        ========================================================= */
+        function drawMushroom(m) {
+            const r = m.size;
+            ctx.save();
+            ctx.translate(m.x, m.y);
+            ctx.rotate(m.angle);
+
+            if (m.type.id === 'chanterelle') {
+                // Лисичка (ярко-оранжевая воронкообразная шляпка)
+                ctx.fillStyle = m.type.stemColor;
+                ctx.strokeStyle = '#E65100';
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.24, 0);
+                ctx.lineTo(-r * 0.16, r * 0.95);
+                ctx.quadraticCurveTo(0, r * 1.1, r * 0.16, r * 0.95);
+                ctx.lineTo(r * 0.24, 0);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = m.type.capColor;
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.96, -r * 0.14);
+                ctx.quadraticCurveTo(-r * 0.42, r * 0.32, 0, r * 0.1);
+                ctx.quadraticCurveTo(r * 0.42, r * 0.32, r * 0.96, -r * 0.14);
+                ctx.quadraticCurveTo(r * 0.62, -r * 0.72, 0, -r * 0.34);
+                ctx.quadraticCurveTo(-r * 0.62, -r * 0.72, -r * 0.96, -r * 0.14);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+            } else if (m.type.id === 'fly_agaric') {
+                // Мухомор (красная шляпка с белыми точками и юбочкой)
+                const glow = ctx.createRadialGradient(0, -r * 0.1, r * 0.2, 0, -r * 0.1, r * 1.3);
+                glow.addColorStop(0, 'rgba(239, 68, 68, 0.38)');
+                glow.addColorStop(1, 'rgba(239, 68, 68, 0)');
+                ctx.fillStyle = glow;
+                ctx.beginPath();
+                ctx.arc(0, -r * 0.1, r * 1.3, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = m.type.stemColor;
+                ctx.strokeStyle = '#9E9E9E';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.22, -r * 0.05);
+                ctx.quadraticCurveTo(-r * 0.26, r * 0.65, -r * 0.25, r * 0.98);
+                ctx.quadraticCurveTo(0, r * 1.12, r * 0.25, r * 0.98);
+                ctx.quadraticCurveTo(r * 0.26, r * 0.65, r * 0.22, -r * 0.05);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // Юбочка
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.34, r * 0.36);
+                ctx.quadraticCurveTo(0, r * 0.52, r * 0.34, r * 0.36);
+                ctx.lineTo(r * 0.23, r * 0.22);
+                ctx.lineTo(-r * 0.23, r * 0.22);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // Красная шляпка
+                ctx.fillStyle = m.type.capColor;
+                ctx.strokeStyle = '#7F1D1D';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(-r * 1.02, r * 0.05);
+                ctx.quadraticCurveTo(-r * 0.92, -r * 0.96, 0, -r * 0.96);
+                ctx.quadraticCurveTo(r * 0.92, -r * 0.96, r * 1.02, r * 0.05);
+                ctx.quadraticCurveTo(0, r * 0.26, -r * 1.02, r * 0.05);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // Белые крапинки
+                ctx.fillStyle = '#FFFFFF';
+                [
+                    { x: -r * 0.45, y: -r * 0.25, sr: r * 0.13 },
+                    { x: 0, y: -r * 0.58, sr: r * 0.14 },
+                    { x: r * 0.46, y: -r * 0.22, sr: r * 0.12 },
+                    { x: -r * 0.18, y: -r * 0.12, sr: r * 0.09 },
+                    { x: r * 0.2, y: -r * 0.42, sr: r * 0.08 }
+                ].forEach(s => {
+                    ctx.beginPath();
+                    ctx.arc(s.x, s.y, s.sr, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            } else if (m.type.id === 'death_cap') {
+                // Бледная поганка (бледно-зелёная шляпка с токсичным ореолом)
+                const toxicGlow = ctx.createRadialGradient(0, -r * 0.1, r * 0.2, 0, -r * 0.1, r * 1.35);
+                toxicGlow.addColorStop(0, 'rgba(168, 85, 247, 0.38)');
+                toxicGlow.addColorStop(0.55, 'rgba(163, 230, 53, 0.22)');
+                toxicGlow.addColorStop(1, 'rgba(168, 85, 247, 0)');
+                ctx.fillStyle = toxicGlow;
+                ctx.beginPath();
+                ctx.arc(0, -r * 0.1, r * 1.35, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = m.type.stemColor;
+                ctx.strokeStyle = '#689F38';
+                ctx.lineWidth = 1.8;
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.18, -r * 0.05);
+                ctx.quadraticCurveTo(-r * 0.2, r * 0.65, -r * 0.24, r * 0.98);
+                ctx.quadraticCurveTo(0, r * 1.12, r * 0.24, r * 0.98);
+                ctx.quadraticCurveTo(r * 0.2, r * 0.65, r * 0.18, -r * 0.05);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = m.type.capColor;
+                ctx.strokeStyle = '#558B2F';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.98, r * 0.06);
+                ctx.quadraticCurveTo(-r * 0.85, -r * 0.9, 0, -r * 0.9);
+                ctx.quadraticCurveTo(r * 0.85, -r * 0.9, r * 0.98, r * 0.06);
+                ctx.quadraticCurveTo(0, r * 0.26, -r * 0.98, r * 0.06);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = m.type.capHighlight;
+                ctx.beginPath();
+                ctx.ellipse(-r * 0.25, -r * 0.42, r * 0.3, r * 0.14, -0.35, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                // Классический гриб (белый гриб, подберёзовик, опёнок)
+                ctx.fillStyle = m.type.stemColor;
+                ctx.strokeStyle = '#5D4037';
+                ctx.lineWidth = 2;
+                const stemW = m.type.id === 'porcini' ? 0.36 : 0.24;
+                ctx.beginPath();
+                ctx.moveTo(-r * stemW, -r * 0.05);
+                ctx.quadraticCurveTo(-r * (stemW + 0.08), r * 0.72, -r * (stemW + 0.03), r * 0.96);
+                ctx.quadraticCurveTo(0, r * 1.12, r * (stemW + 0.03), r * 0.96);
+                ctx.quadraticCurveTo(r * (stemW + 0.08), r * 0.72, r * stemW, -r * 0.05);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // Шляпка
+                ctx.fillStyle = m.type.capColor;
+                ctx.strokeStyle = '#4E342E';
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.98, r * 0.08);
+                ctx.quadraticCurveTo(-r * 0.88, -r * 0.92, 0, -r * 0.92);
+                ctx.quadraticCurveTo(r * 0.88, -r * 0.92, r * 0.98, r * 0.08);
+                ctx.quadraticCurveTo(0, r * 0.3, -r * 0.98, r * 0.08);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+
+                // Блик на шляпке
+                ctx.fillStyle = m.type.capHighlight;
+                ctx.beginPath();
+                ctx.ellipse(-r * 0.28, -r * 0.4, r * 0.3, r * 0.14, -0.35, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        /* =========================================================
+           ЧАСТИЦЫ И ВСПЛЫВАЮЩИЙ ТЕКСТ
+        ========================================================= */
+        function spawnCollectParticles(x, y, color, count) {
+            for (let i = 0; i < count; i++) {
+                const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+                const speed = 70 + Math.random() * 140;
+                particles.push({
+                    x, y,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 60,
+                    size: 4 + Math.random() * 4,
+                    color,
+                    alpha: 1,
+                    life: 0.55 + Math.random() * 0.35,
+                    maxLife: 0.9
+                });
+            }
+        }
+
+        function spawnCoinCelebration() {
+            const colors = ['#FFD700', '#FFA000', '#FFEB3B', '#FFFFFF', '#A3E635'];
+            for (let i = 0; i < 48; i++) {
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 110 + Math.random() * 290;
+                particles.push({
+                    x: width / 2,
+                    y: height * 0.36,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed - 120,
+                    size: 6 + Math.random() * 6,
+                    color: colors[i % colors.length],
+                    alpha: 1,
+                    life: 1.0 + Math.random() * 0.6,
+                    maxLife: 1.6
+                });
+            }
+
+            // Показываем баннер «+20 монет!»
+            bonusBannerEl.classList.remove('hidden', 'bonus-animate');
+            void bonusBannerEl.offsetWidth; // перезапуск анимации
+            bonusBannerEl.classList.add('bonus-animate');
+
+            clearTimeout(bonusTimeout);
+            bonusTimeout = setTimeout(() => {
+                bonusBannerEl.classList.add('hidden');
+            }, 2050);
+        }
+
+        function spawnFloatingText(x, y, text, color) {
+            floatingTexts.push({
+                x, y, text, color,
+                alpha: 1,
+                life: 1.05,
+                maxLife: 1.05
+            });
+        }
+
+        /* =========================================================
+           ЛОГИКА ИГРЫ И ЭФФЕКТ ПОТЕМНЕНИЯ В ГЛАЗАХ
+        ========================================================= */
+        function spawnMushroom() {
+            const isPoisonous = Math.random() < 0.25; // 25% шанс появления ядовитого гриба
+            const pool = isPoisonous ? POISON_MUSHROOM_TYPES : MUSHROOM_TYPES;
+            const type = pool[Math.floor(Math.random() * pool.length)];
+            const size = 24 + Math.random() * 7;
+            const speedMultiplier = 1 + Math.min(state.mushrooms * 0.012, 0.85);
+
+            fallingMushrooms.push({
+                x: size + 24 + Math.random() * Math.max(40, width - size * 2 - 48),
+                y: -size * 1.5,
+                size,
+                speed: (145 + Math.random() * 75) * speedMultiplier,
+                angle: (Math.random() - 0.5) * 0.35,
+                spin: (Math.random() - 0.5) * 0.9,
+                type
+            });
+        }
+
+        function updateDarknessEffect() {
+            if (state.darknessTimer > 0) {
+                const intensity = Math.min(1, state.darknessTimer / 2.2); // плавный выход из тьмы
+                const pulse = 0.06 * Math.sin(state.time * 4.5);
+                const finalOpacity = Math.max(0, Math.min(0.98, 0.88 * intensity + pulse));
+
+                darknessOverlayEl.style.opacity = finalOpacity.toFixed(2);
+                const blurPx = (2.6 * intensity).toFixed(2);
+                const bright = (1 - 0.42 * intensity).toFixed(2);
+                const swayX = (Math.sin(state.time * 3.1) * 4 * intensity).toFixed(1);
+                const swayRot = (Math.sin(state.time * 2.2) * 0.9 * intensity).toFixed(2);
+
+                canvas.style.filter = `blur(${blurPx}px) brightness(${bright})`;
+                canvas.style.transform = `translate(${swayX}px, 0) rotate(${swayRot}deg) scale(1.03)`;
+
+                darknessIndicatorEl.classList.remove('hidden');
+                darknessTimerTextEl.textContent = `${state.darknessTimer.toFixed(1)}с`;
+                darknessProgressBarEl.style.width = `${Math.min(100, (state.darknessTimer / state.maxDarknessTime) * 100)}%`;
+            } else {
+                darknessOverlayEl.style.opacity = '0';
+                canvas.style.filter = 'none';
+                canvas.style.transform = 'none';
+                darknessIndicatorEl.classList.add('hidden');
+            }
+        }
+
+        function updateHUD() {
+            mushroomCountEl.textContent = state.mushrooms;
+            coinCountEl.textContent = state.coins;
+            const progress = state.mushrooms % 10;
+            bonusProgressTextEl.textContent = `${progress}/10`;
+            bonusProgressBarEl.style.width = `${progress * 10}%`;
+        }
+
+        function collectMushroom(m) {
+            if (m.type.poisonous) {
+                // Ядовитый гриб: НЕ засчитывается, вызывает/продлевает потемнение в глазах (до 10 сек)
+                state.darknessTimer = Math.min(state.maxDarknessTime, state.darknessTimer + 5);
+                basket.bounce = Math.PI;
+                sound.playPoison();
+                spawnCollectParticles(m.x, basket.y + 8, '#A855F7', 12);
+                spawnCollectParticles(m.x, basket.y + 8, '#EF4444', 8);
+                spawnFloatingText(m.x, basket.y - 12, '😵 Темнеет в глазах!', '#E9D5FF');
+                updateDarknessEffect();
+                return;
+            }
+
+            state.mushrooms += 1;
+            basket.bounce = Math.PI;
+            sound.playCollect();
+            spawnCollectParticles(m.x, basket.y + 10, m.type.capColor, 10);
+            spawnFloatingText(m.x, basket.y - 8, '+1', '#FFFFFF');
+
+            // За каждые 10 съедобных грибов начисляется ровно +20 монет
+            if (state.mushrooms % 10 === 0) {
+                state.coins += 20;
+                sound.playBonus();
+                spawnCoinCelebration();
+            }
+
+            updateHUD();
+        }
+
+        function update(dt) {
+            state.time += dt;
+            state.cloudOffset += dt * 26;
+
+            if (state.mode !== 'playing') return;
+
+            // Обновление таймера потемнения
+            if (state.darknessTimer > 0) {
+                state.darknessTimer = Math.max(0, state.darknessTimer - dt);
+                updateDarknessEffect();
+            }
+
+            // Управление корзиной клавиатурой
+            if (keys.left) {
+                basket.targetX = null;
+                basket.x -= basket.speed * dt;
+            }
+            if (keys.right) {
+                basket.targetX = null;
+                basket.x += basket.speed * dt;
+            }
+
+            // Плавное следование за мышью/касанием
+            if (basket.targetX !== null) {
+                const desired = basket.targetX - basket.width / 2;
+                basket.x += (desired - basket.x) * Math.min(1, dt * 15);
+            }
+
+            // Ограничение корзины границами экрана
+            if (basket.x < 6) basket.x = 6;
+            if (basket.x + basket.width > width - 6) basket.x = width - basket.width - 6;
+
+            // Пружинка корзины при ловле
+            if (basket.bounce > 0) {
+                basket.bounce = Math.max(0, basket.bounce - dt * 14);
+            }
+
+            // Спавн грибов
+            state.spawnTimer -= dt;
+            if (state.spawnTimer <= 0) {
+                spawnMushroom();
+                const speedUp = Math.min(state.mushrooms * 0.008, 0.42);
+                state.spawnTimer = Math.max(0.45, state.spawnInterval - speedUp) * (0.78 + Math.random() * 0.44);
+            }
+
+            // Обновление падающих грибов и проверка попадания в корзину
+            for (let i = fallingMushrooms.length - 1; i >= 0; i--) {
+                const m = fallingMushrooms[i];
+                m.y += m.speed * dt;
+                m.angle += m.spin * dt;
+
+                const caughtX = m.x > basket.x + 4 && m.x < basket.x + basket.width - 4;
+                const caughtY = m.y + m.size * 0.55 >= basket.y + 4 && m.y - m.size * 0.4 <= basket.y + basket.height * 0.6;
+
+                if (caughtX && caughtY) {
+                    collectMushroom(m);
+                    fallingMushrooms.splice(i, 1);
+                    continue;
+                }
+
+                if (m.y > height + m.size * 2) {
+                    fallingMushrooms.splice(i, 1);
+                }
+            }
+
+            // Частицы
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.life -= dt;
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                    continue;
+                }
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.vy += 320 * dt;
+                p.alpha = p.life / p.maxLife;
+            }
+
+            // Всплывающий текст
+            for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                const t = floatingTexts[i];
+                t.life -= dt;
+                if (t.life <= 0) {
+                    floatingTexts.splice(i, 1);
+                    continue;
+                }
+                t.y -= 48 * dt;
+                t.alpha = t.life / t.maxLife;
+            }
+        }
+
+        function render() {
+            drawBackground();
+
+            fallingMushrooms.forEach(drawMushroom);
+            drawBasket();
+
+            // Отрисовка частиц
+            particles.forEach(p => {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, p.alpha);
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+
+            // Отрисовка всплывающего текста
+            floatingTexts.forEach(t => {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, t.alpha);
+                ctx.font = '900 22px Nunito, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+                ctx.strokeText(t.text, t.x, t.y);
+                ctx.fillStyle = t.color;
+                ctx.fillText(t.text, t.x, t.y);
+                ctx.restore();
+            });
+        }
+
+        function gameLoop(timestamp) {
+            if (!state.lastTime) state.lastTime = timestamp;
+            const dt = Math.min(0.05, (timestamp - state.lastTime) / 1000);
+            state.lastTime = timestamp;
+
+            update(dt);
+            render();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        /* =========================================================
+           УПРАВЛЕНИЕ СОСТОЯНИЯМИ И ВВОДОМ
+        ========================================================= */
+        function startGame() {
+            sound.init();
+            state.mode = 'playing';
+            state.mushrooms = 0;
+            state.coins = 0;
+            state.darknessTimer = 0;
+            state.spawnTimer = 0.55;
+            fallingMushrooms = [];
+            particles = [];
+            floatingTexts = [];
+            basket.x = (width - basket.width) / 2;
+            basket.targetX = null;
+
+            updateHUD();
+            updateDarknessEffect();
+
+            startScreen.classList.add('hidden');
+            pauseScreen.classList.add('hidden');
+            hud.classList.remove('hidden');
+        }
+
+        function togglePause() {
+            if (state.mode === 'playing') {
+                state.mode = 'paused';
+                pauseScreen.classList.remove('hidden');
+            } else if (state.mode === 'paused') {
+                state.mode = 'playing';
+                state.lastTime = performance.now();
+                pauseScreen.classList.add('hidden');
+            }
+        }
+
+        btnPlay.addEventListener('click', startGame);
+        btnPause.addEventListener('click', togglePause);
+        btnResume.addEventListener('click', togglePause);
+        btnRestartHud.addEventListener('click', startGame);
+        btnRestartPause.addEventListener('click', startGame);
+
+        btnSound.addEventListener('click', () => {
+            const on = sound.toggle();
+            btnSound.textContent = on ? '🔊' : '🔇';
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+            if (e.code === 'Space' || e.code === 'Escape') {
+                if (state.mode === 'playing' || state.mode === 'paused') {
+                    e.preventDefault();
+                    togglePause();
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+        });
+
+        // Управление мышью
+        canvas.addEventListener('mousemove', (e) => {
+            if (state.mode === 'playing') {
+                basket.targetX = e.clientX;
+            }
+        });
+
+        // Сенсорное управление на мобильных
+        const handleTouch = (e) => {
+            if (state.mode === 'playing' && e.touches.length > 0) {
+                basket.targetX = e.touches[0].clientX;
+            }
+        };
+        canvas.addEventListener('touchstart', handleTouch, { passive: true });
+        canvas.addEventListener('touchmove', handleTouch, { passive: true });
+
+        window.addEventListener('resize', resizeCanvas);
+
+        window.onload = function () {
+            resizeCanvas();
+            basket.x = (width - basket.width) / 2;
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
